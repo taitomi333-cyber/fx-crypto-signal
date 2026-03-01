@@ -1,0 +1,31 @@
+name: BTC/USDT Entry Signal Notifier
+
+on:
+  schedule:
+    # 15分に1回実行（UTC基準 → JST = +9時間）
+    - cron: '*/15 * * * *'
+  # 手動実行も可能にする
+  workflow_dispatch:
+
+jobs:
+  notify:
+    name: Check Signal & Notify Slack
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.9
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.9'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run notifier
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: python notifier.py
