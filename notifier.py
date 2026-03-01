@@ -14,6 +14,7 @@ notifier.py — BTC/USDT 15m SMA20/50 × RSI14 エントリーシグナル Slack
 
 import os
 import time
+import random
 import logging
 import sys
 from datetime import datetime, timezone, timedelta
@@ -58,7 +59,7 @@ log = logging.getLogger(__name__)
 # データ取得（リトライ付き）
 # ──────────────────────────────────────────
 def fetch_ohlcv(symbol: str, timeframe: str, limit: int) -> pd.DataFrame:
-    """Binance パブリック API から OHLCV データを取得する（リトライ付き）"""
+    """Kraken パブリック API から OHLCV データを取得する（指数バックオフ＋ジッター付きリトライ）"""
     exchange = ccxt.kraken({"enableRateLimit": True})
 
     for attempt in range(1, MAX_RETRY + 1):
@@ -77,8 +78,12 @@ def fetch_ohlcv(symbol: str, timeframe: str, limit: int) -> pd.DataFrame:
         except (ccxt.NetworkError, ccxt.RequestTimeout) as e:
             log.warning("API 取得失敗 (試行 %d/%d): %s", attempt, MAX_RETRY, e)
             if attempt < MAX_RETRY:
-                log.info("%d 秒後にリトライします...", RETRY_SLEEP)
-                time.sleep(RETRY_SLEEP)
+                # 指数バックオフ: 基本待機 = RETRY_SLEEP * 2^(attempt-1) にジッターを加算
+                backoff = RETRY_SLEEP * (2 ** (attempt - 1))
+                jitter  = random.uniform(0, backoff * 0.3)  # ±30% のジッター
+                wait    = backoff + jitter
+                log.info("%.1f 秒後にリトライします... (試行 %d/%d)", wait, attempt, MAX_RETRY)
+                time.sleep(wait)
             else:
                 raise RuntimeError(
                     f"API 取得に {MAX_RETRY} 回失敗しました。"
@@ -93,7 +98,8 @@ def fetch_ohlcv(symbol: str, timeframe: str, limit: int) -> pd.DataFrame:
 # ──────────────────────────────────────────
 def compute_signal(df: pd.DataFrame) -> Optional[dict]:
     """
-    最新の確定足（末尾から 2 番目）のシグナルを判定する。
+    確定済みの2本前の足（curr = df.iloc[-2]）でシグナルを判定する。
+    最新足（df.iloc[-1]）は形成途中のため使用しない。
     シグナルがあれば辞書を返す。なければ None。
     """
     df = df.copy()
@@ -102,12 +108,15 @@ def compute_signal(df: pd.DataFrame) -> Optional[dict]:
     df["rsi"]             = ta.momentum.rsi(df["close"], window=RSI_PERIOD)
     df.dropna(inplace=True)
 
-    if len(df) < 2:
+    if len(df) < 3:
         log.warning("有効な足データが不足しています（%d 本）", len(df))
         return None
 
-    prev = df.iloc[-2]
-    curr = df.iloc[-1]
+    # iloc[-1]: 形成中（未確定）の最新足 → 使用しない
+    # iloc[-2]: 直前の確定足 = curr
+    # iloc[-3]: 2本前の確定足 = prev
+    prev = df.iloc[-3]
+    curr = df.iloc[-2]
 
     prev_above = prev[f"sma{SMA_SHORT}"] > prev[f"sma{SMA_LONG}"]
     curr_above = curr[f"sma{SMA_SHORT}"] > curr[f"sma{SMA_LONG}"]
