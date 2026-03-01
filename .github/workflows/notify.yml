@@ -7,6 +7,15 @@ on:
   # 手動実行も可能にする
   workflow_dispatch:
 
+# ワークフローの権限を最小化（読み取り専用）
+permissions:
+  contents: read
+
+# 同一ワークフローの重複実行を防ぐ
+concurrency:
+  group: btc-signal-notifier
+  cancel-in-progress: true
+
 jobs:
   notify:
     name: Check Signal & Notify Slack
@@ -15,6 +24,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # 不要な資格情報を保持しない
+          persist-credentials: false
 
       - name: Set up Python 3.9
         uses: actions/setup-python@v5
