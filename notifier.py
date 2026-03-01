@@ -59,7 +59,7 @@ log = logging.getLogger(__name__)
 # ──────────────────────────────────────────
 def fetch_ohlcv(symbol: str, timeframe: str, limit: int) -> pd.DataFrame:
     """Binance パブリック API から OHLCV データを取得する（リトライ付き）"""
-    exchange = ccxt.binance({"enableRateLimit": True})
+    exchange = ccxt.bybit({"enableRateLimit": True})
 
     for attempt in range(1, MAX_RETRY + 1):
         try:
